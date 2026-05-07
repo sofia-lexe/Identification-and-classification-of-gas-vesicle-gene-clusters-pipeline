@@ -955,13 +955,12 @@ genes_position <- read_tsv("gvp_genes_positions_taxonomy_fixed.tsv", col_names =
 
 # select genome_id, start and end columns
 # calculate window: start - 2000 and end + 2000
-extracted_column <- genes_position %>%
-  select(X1, X3, X4) %>%
-  mutate(
-    win_start = X3 - 2000,
-    win_end   = X4 + 2000
-  ) %>%
-  write_tsv("extracted_table.tsv", col_names = FALSE)
+extracted_column<- genes_position %>%
+  select(X1, X3,X4) %>%
+  print()%>%
+  mutate( X3 - 2000,X4 +2000)%>%
+  print()%>%
+  write_tsv("extracted_table.tsv", col_names = F)
 ```
 Output: extracted_table.tsv with 5 columns:
 genome_id, gvp_start, gvp_end, win_start, win_end
@@ -1026,3 +1025,33 @@ head -2 "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv" | cut -f1,4,5,6,
   and attributes including protein_id
 - Confirmed correct for GCF_000005825.2 — neighbours include GvpN, GvpO 
   and GvpJ which are all known gas vesicle genes
+
+  ## Extracting neighbouring genes — troubleshooting notes
+
+### What went wrong and why
+
+The first versions of the bash loop kept producing an empty output file (0 rows) 
+despite the individual commands working correctly when tested manually.
+
+The root cause was that **grep inside a while read loop consumes stdin**. 
+In bash, when you pipe a file into a while loop with `done < file.tsv`, 
+the loop reads the file through stdin. If any command inside the loop 
+(like grep) also reads from stdin, it steals lines from the input file — 
+causing the loop to stop after the first iteration or skip rows entirely.
+
+**Attempts that failed:**
+- Using `grep -v "^#" "$gff_file" | awk ...` inside the loop — grep consumed stdin
+- Adding full quoted paths — did not fix the underlying stdin issue
+- Using `< /dev/null` — did not work as expected in zsh
+
+**What fixed it:**
+Passing the GFF file directly to awk as an argument (`' "$gff"`) instead of 
+piping through grep. This means awk reads the file itself rather than through 
+stdin, so it cannot interfere with the loop's input. The `BEGIN { /^#/ { next } }` 
+block inside awk handles the comment line skipping instead of grep.
+
+**Other issues encountered:**
+- The path `/Volumes/Crucial X9/data/` contains a space which caused 
+  problems in some commands — fixed by always quoting paths with `" "`
+- Column alignment issue in the output (end position and attributes merged 
+  without tab) — fixed with the same awk column fix used earlier in the pipeline

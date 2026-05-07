@@ -1055,3 +1055,45 @@ block inside awk handles the comment line skipping instead of grep.
   problems in some commands — fixed by always quoting paths with `" "`
 - Column alignment issue in the output (end position and attributes merged 
   without tab) — fixed with the same awk column fix used earlier in the pipeline
+
+# Extraction of neighbouring genes 2.0 
+As GCF_900092015 showed 14000 matches we dicovered that there were 4 versions of this genome and 3 of them showed negative values at the start position. so we set the lower trashhold to 0 and extracted the table again as welll as repeated the following steps. 
+
+## extracting the table without negative values
+```r
+setwd("/Volumes/Crucial X9/data/")
+library(tidyverse)
+
+genes_position <- read_tsv(("gvp_genes_positions_taxonomy_fixed.tsv"), col_names = FALSE)
+
+#column X1,X3,X4
+
+extracted_column<- genes_position %>%
+  select(X1, X3,X4) %>%
+  print()%>%
+  mutate(start = pmax(0, X3 - 2000), end = pmax(0, X4 + 2000))%>%
+  print()%>%
+  write_tsv("extracted_table_complete.tsv", col_names = F)
+```
+## extracting neighbouring genes
+```bash
+while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
+    gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
+    if [[ -f "$gff" ]]; then
+        awk -F'\t' \
+            -v ws="$win_start" \
+            -v we="$win_end" \
+            -v gid="$genome_id" '
+        BEGIN { OFS="\t" }
+        /^#/ { next }
+        $3 == "CDS" && ($4 >= ws) && ($5 <= we) {
+            print gid, $0
+        }
+        ' "$gff"
+    else
+        echo "Missing GFF: $gff" >&2
+    fi
+done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_positive.tsv"
+```
+

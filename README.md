@@ -1115,4 +1115,20 @@ awk -F'\t' 'BEGIN{OFS="\t"}
 ```bash
 wc -l "/Volumes/Crucial X9/data/neighbouring_genes_fixed_positive.tsv"
 ```
+## removing dublicates
+```r
+neighbours <- read_tsv("/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv", col_names = FALSE)
 
+nrow(neighbours)
+
+# check how many unique rows there are
+neighbours %>% distinct() %>% nrow()
+
+neighbours_unique <- neighbours %>% distinct()
+
+# verify
+nrow(neighbours_unique)
+
+# save the deduplicated file
+write_tsv(neighbours_unique, "/Volumes/Crucial X9/data/neighbouring_genes_unique.tsv", col_names = FALSE)
+```

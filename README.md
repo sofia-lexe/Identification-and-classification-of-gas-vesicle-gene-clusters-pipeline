@@ -939,3 +939,90 @@ grep -c ">" gvpa_filtered_24728_derep_rep_seq.fasta
 - Output (`gvpa_filtered_24728_derep_rep_seq.fasta`): **8,369 representative sequences**
 - Reduction of ~65% by removing 100% identical duplicates
 - File shared with Vojtěch for alignment and phylogenetic tree construction on the server
+
+# Extracting neighbouring genes (+/- 2000 bp from GvpA hits)
+
+### Background
+For each GvpA hit in the final table we have the chromosomal start and end 
+position. The goal is to find all other genes located within 2000 bp upstream 
+and downstream of each GvpA hit by searching through the individual GFF files 
+for each genome.
+
+## Step 1 — Create the position window table in R
+```r
+# load the final joined table
+genes_position <- read_tsv("gvp_genes_positions_taxonomy_fixed.tsv", col_names = FALSE)
+
+# select genome_id, start and end columns
+# calculate window: start - 2000 and end + 2000
+extracted_column <- genes_position %>%
+  select(X1, X3, X4) %>%
+  mutate(
+    win_start = X3 - 2000,
+    win_end   = X4 + 2000
+  ) %>%
+  write_tsv("extracted_table.tsv", col_names = FALSE)
+```
+Output: extracted_table.tsv with 5 columns:
+genome_id, gvp_start, gvp_end, win_start, win_end
+
+## Step 2 — Extract neighbouring genes from individual GFF files (Bash)
+```bash
+# for each GvpA hit, search the corresponding genome GFF file
+# and extract all CDS genes within the +/- 2000 bp window
+while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
+    gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
+    if [[ -f "$gff" ]]; then
+        awk -F'\t' \
+            -v ws="$win_start" \
+            -v we="$win_end" \
+            -v gid="$genome_id" '
+        BEGIN { OFS="\t" }
+        /^#/ { next }
+        $3 == "CDS" && ($4 >= ws) && ($5 <= we) {
+            print gid, $0
+        }
+        ' "$gff"
+    else
+        echo "Missing GFF: $gff" >&2
+    fi
+done < "/Volumes/Crucial X9/data/extracted_table.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes.tsv"
+```
+Note: the gff file is passed directly to awk as an argument (not piped through 
+grep) to avoid stdin consumption which caused the loop to stop working.
+
+## Step 3 — Fix column alignment issue (Bash)
+```bash
+# the end position and attributes column were merged without a tab
+# this awk script collapses the variable middle section back into one column
+awk -F'\t' 'BEGIN{OFS="\t"}
+{
+  n = NF
+  left = ""
+  for (i = 1; i <= 7; i++) left = left (i>1 ? OFS : "") $i
+  right = ""
+  for (i = n-1; i <= n; i++) right = right OFS $i
+  desc = ""
+  for (i = 8; i <= n-2; i++) desc = desc (i>8 ? " " : "") $i
+  print left OFS desc right
+}' "/Volumes/Crucial X9/data/neighbouring_genes.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv"
+```
+
+## Step 4 — Verify result (Bash)
+```bash
+# check number of rows
+wc -l "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv"
+
+# check first two rows look correct
+head -2 "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv" | cut -f1,4,5,6,7
+```
+
+## Result
+- Output file: neighbouring_genes_fixed.tsv
+- Total rows: 4,601,004
+- Each row contains: genome_id, feature type (CDS), start, end, strand, 
+  and attributes including protein_id
+- Confirmed correct for GCF_000005825.2 — neighbours include GvpN, GvpO 
+  and GvpJ which are all known gas vesicle genes

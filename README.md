@@ -1096,4 +1096,23 @@ while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
 done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
 > "/Volumes/Crucial X9/data/neighbouring_genes_positive.tsv"
 ```
+## alignment issue
+```bash
+awk -F'\t' 'BEGIN{OFS="\t"}
+{
+  n = NF
+  left = ""
+  for (i = 1; i <= 7; i++) left = left (i>1 ? OFS : "") $i
+  right = ""
+  for (i = n-1; i <= n; i++) right = right OFS $i
+  desc = ""
+  for (i = 8; i <= n-2; i++) desc = desc (i>8 ? " " : "") $i
+  print left OFS desc right
+}' "/Volumes/Crucial X9/data/neighbouring_genes_positive.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_fixed_positive.tsv"
+```
+## checking
+```bash
+wc -l "/Volumes/Crucial X9/data/neighbouring_genes_fixed_positive.tsv"
+```
 

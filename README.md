@@ -1274,28 +1274,27 @@ library(ggtree)
 library(ape)
 library(tidyverse)
 
-# read the tree — [[1]] selects the first tree from the file
-tree <- ape::read.tree("/Volumes/Crucial X9/data/tree_file.nwk")[[1]]
+# read the tree — adjust the path to where you saved it
+tree <- ape::read.tree("/Volumes/Crucial X9/data/tree_file_2.nwk")
 
-# check
-print(tree)           # Phylogenetic tree with 8369 tips
-length(tree$tip.label) # 8369
+# check it loaded correctly
+print(tree)
+length(tree$tip.label)
 
-# prepare metadata table — label must match tree tip labels exactly
-metadata <- read_tsv("/Volumes/Crucial X9/data/gvpa_8k_with_taxonomy_unique.tsv",
-                     col_names = FALSE) %>%
-  select(label = X5, phylum = X33) %>%
+# load the taxonomy table
+metadata <- read_tsv("/Volumes/Crucial X9/data/gvpa_8k_with_taxonomy_unique.tsv", col_names = FALSE) %>%
+  select(label = X5, phylum = X28) %>%
   mutate(phylum = str_replace(phylum, "p__", ""))
 
-# confirm all tips have metadata
-metadata %>% filter(label %in% tree$tip.label) %>% nrow()  # 8369
-
-# plot tree coloured by phylum
-# %<+% is ggtree's operator for joining metadata to the tree
-p <- ggtree(tree, layout = "rectangular") %<+% metadata +
-  geom_tippoint(aes(color = phylum), size = 0.3) +
+# join tree with metadata and plot coloured by phylum
+ggtree(tree, layout = "fan") %<+% metadata +
+  geom_tippoint(aes(color = phylum), size = 0.5) +
   theme_tree2() +
   theme(legend.position = "right") +
   labs(color = "Phylum")
-p
+
+#check number of rows
+metadata %>% filter(label %in% tree$tip.label) %>% nrow()
+#result was 8369
 ```
+

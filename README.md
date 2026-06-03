@@ -1297,4 +1297,31 @@ ggtree(tree, layout = "fan") %<+% metadata +
 metadata %>% filter(label %in% tree$tip.label) %>% nrow()
 #result was 8369
 ```
+### Load slow tree
+```r
+setwd("/Volumes/Crucial X9/data/")
+library(RColorBrewer)
+library(ggtree)
+library(ape)
+library(tidyverse)
 
+# read the tree — adjust the path to where you saved it
+tree <- ape::read.tree("/Volumes/Crucial X9/data/gvpa_filtered_24728_derep_rep_seq_aligned.fasta.treefile")
+
+# check it loaded correctly
+print(tree)
+length(tree$tip.label)
+
+
+# load the taxonomy table
+metadata <- read_tsv("/Volumes/Crucial X9/data/gvpa_8k_with_taxonomy_unique.tsv", col_names = FALSE) %>%
+  select(label = X5, phylum = X28) %>%
+  mutate(phylum = str_replace(phylum, "p__", ""))
+
+# join tree with metadata and plot coloured by phylum
+ggtree(tree, layout = "fan") %<+% metadata +
+  geom_tippoint(aes(color = phylum), size = 0.5)+
+  theme_tree2() +
+  theme(legend.position = "right") +
+  labs(color = "Phylum")
+```

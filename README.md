@@ -1325,3 +1325,105 @@ ggtree(tree, layout = "fan") %<+% metadata +
   theme(legend.position = "right") +
   labs(color = "Phylum")
 ```
+## Neighbouring genes extraction 3.0 — contig ID filter
+
+### Background
+The previous extraction produced 4,601,004 rows which was too many. The issue 
+was that some GvpA genes are located near the start of a contig (a DNA fragment). 
+Since all contigs start from position 1, subtracting 2000 bp from a gene near 
+the start would produce a window starting at 0 or a negative number. This caused 
+awk to match CDS features across the entire contig or even across other contigs 
+in the same genome, producing thousands of false neighbouring gene hits.
+
+The fix: add the contig ID as an extra filter condition so that only genes on 
+the exact same contig as the GvpA hit are included in the window search.
+
+---
+
+### Code 1 — Add contig ID to extracted table (Bash)
+```bash
+# for each GvpA hit in the extracted table, find which contig it belongs to
+# by searching the corresponding GFF file for the exact start and end position
+# contig ID is column 1 in the GFF file (e.g. NC_013791.2)
+while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
+    gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
+    if [[ -f "$gff" ]]; then
+        awk -F'\t' \
+            -v gid="$genome_id" \
+            -v gs="$gvp_start" \
+            -v ge="$gvp_end" \
+            -v ws="$win_start" \
+            -v we="$win_end" '
+        /^#/ { next }
+        $3 == "CDS" && $4 == gs && $5 == ge {
+            print gid "\t" gs "\t" ge "\t" ws "\t" we "\t" $1
+            exit
+        }
+        ' "$gff"
+    fi
+done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
+> "/Volumes/Crucial X9/data/extracted_table_with_contig.tsv"
+```
+
+Result: 24,728 rows — same as input but with contig ID added as column 6.
+Example row: GCF_000005825.2  3803711  3803971  3801711  3805971  NC_013791.2
+
+---
+
+### Code 2 — Extract neighbouring genes with contig ID filter (Bash)
+```bash
+# same as before but with extra condition: $1 == cid
+# this ensures only CDS features on the SAME contig as the GvpA hit are included
+while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end contig_id; do
+    (( win_start < 1 )) && win_start=1
+    gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
+    if [[ -f "$gff" ]]; then
+        awk -F'\t' \
+            -v ws="$win_start" \
+            -v we="$win_end" \
+            -v gid="$genome_id" \
+            -v cid="$contig_id" '
+        BEGIN { OFS="\t" }
+        /^#/ { next }
+        $1 == cid && $3 == "CDS" && ($4 >= ws) && ($5 <= we) {
+            print gid, $0
+        }
+        ' "$gff"
+    else
+        echo "Missing GFF: $gff" >&2
+    fi
+done < "/Volumes/Crucial X9/data/extracted_table_with_contig.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_contig.tsv"
+```
+
+---
+
+### Fix column alignment (Bash)
+```bash
+awk -F'\t' 'BEGIN{OFS="\t"}
+{
+  n = NF
+  left = ""
+  for (i = 1; i <= 7; i++) left = left (i>1 ? OFS : "") $i
+  right = ""
+  for (i = n-1; i <= n; i++) right = right OFS $i
+  desc = ""
+  for (i = 8; i <= n-2; i++) desc = desc (i>8 ? " " : "") $i
+  print left OFS desc right
+}' "/Volumes/Crucial X9/data/neighbouring_genes_contig.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_contig_fixed.tsv"
+
+wc -l "/Volumes/Crucial X9/data/neighbouring_genes_contig_fixed.tsv"
+```
+
+---
+
+### Result
+| Version | Rows |
+|---|---|
+| Without contig filter | 4,601,004 |
+| With contig filter | 143,783 |
+
+The contig ID filter reduced the output by 97%, confirming that the previous 
+high number was caused by windows spanning across entire contigs starting near 
+position 0. The final output file is neighbouring_genes_contig_fixed.tsv.

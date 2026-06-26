@@ -1427,3 +1427,50 @@ wc -l "/Volumes/Crucial X9/data/neighbouring_genes_contig_fixed.tsv"
 The contig ID filter reduced the output by 97%, confirming that the previous 
 high number was caused by windows spanning across entire contigs starting near 
 position 0. The final output file is neighbouring_genes_contig_fixed.tsv.
+
+## Extracting neighbouring gene accessions
+
+### Background
+Vojtěch requested a list of protein accessions for all neighbouring genes found 
+in the clamped window, in the format GCF_xxxxxx|WP_xxxxxx. These accessions can 
+be used for further analysis such as running MMseqs2 or searching for functional 
+annotation of the neighbouring genes.
+
+### Step 1 — Check which column contains the attributes
+```r
+neighbours <- read_tsv("/Volumes/Crucial X9/data/neighbouring_genes_contig_fixed.tsv", 
+                       col_names = FALSE)
+
+# check columns X8, X9, X10 to find the attributes column
+neighbours %>% select(X8, X9, X10) %>% head(3)
+```
+Result confirmed that **X10** contains the attributes including `protein_id=`.
+
+### Step 2 — Extract protein IDs and build accessions
+```r
+# extract protein_id from attributes column (X10)
+# str_extract pulls out the protein_id value
+# str_replace removes the protein_id= prefix
+# paste0 combines the GCF accession (without version suffix) with the WP ID
+# str_replace(X1, "\\..*", "") removes the version suffix from GCF (e.g. .2)
+neighbour_ids <- neighbours %>%
+  mutate(
+    wp_id = str_extract(X10, "protein_id=([^;]+)") %>% 
+            str_replace("protein_id=", ""),
+    accession = paste0(str_replace(X1, "\\..*", ""), "|", wp_id)
+  ) %>%
+  select(accession) %>%
+  distinct()  # keep only unique accessions
+
+nrow(neighbour_ids)  # 134,989 unique accessions
+
+write_tsv(neighbour_ids, "/Volumes/Crucial X9/data/neighbouring_gene_accessions.tsv", 
+          col_names = FALSE)
+```
+
+### Result
+- Output file: neighbouring_gene_accessions.tsv
+- Total unique accessions: 134,989
+- Format: GCF_xxxxxx|WP_xxxxxx (e.g. GCF_000005825|WP_012960862.1)
+- These represent all unique neighbouring genes found within +/- 2000 bp 
+  of every GvpA hit, filtered to the same contig

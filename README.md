@@ -1474,3 +1474,171 @@ write_tsv(neighbour_ids, "/Volumes/Crucial X9/data/neighbouring_gene_accessions.
 - Format: GCF_xxxxxx|WP_xxxxxx (e.g. GCF_000005825|WP_012960862.1)
 - These represent all unique neighbouring genes found within +/- 2000 bp 
   of every GvpA hit, filtered to the same contig
+
+## Preparing data for phylogenetic tree visualisation
+
+### Background
+Before visualising the phylogenetic tree in R using ggtree, several preparation 
+steps were needed:
+1. Extract chromosomal positions of GvpA hits with a +/- 2000 bp window
+2. Find all neighbouring genes within that window from the individual GFF files
+3. Fix column alignment issues
+4. Remove duplicates
+5. Join the 24K taxonomy table with the 8K dereplicated sequences to get 
+   taxonomy for exactly the sequences in the tree
+
+---
+
+### Step 1 — Extract position window table in R
+```r
+setwd("/Volumes/Crucial X9/data/")
+library(tidyverse)
+
+genes_position <- read_tsv("gvp_genes_positions_taxonomy_fixed.tsv", col_names = FALSE)
+
+# select genome_id (X1), start (X3) and end (X4) columns
+# calculate window: start - 2000 and end + 2000
+# pmax(0, ...) prevents negative values for genes near the start of a contig
+extracted_column <- genes_position %>%
+  select(X1, X3, X4) %>%
+  mutate(
+    win_start = pmax(0, X3 - 2000),
+    win_end   = X4 + 2000
+  ) %>%
+  write_tsv("extracted_table_complete.tsv", col_names = FALSE)
+```
+
+Note: 857 rows had win_start = 0 after the pmax() fix. These are genes located 
+near the very start of a contig where subtracting 2000 would give a negative 
+coordinate. Since GFF files use 1-based coordinates, 0 is not a valid position 
+and would cause awk to match every CDS in the entire GFF file. This is handled 
+in the bash step by clamping to 1.
+
+---
+
+### Step 2 — Extract neighbouring genes from individual GFF files (Bash)
+```bash
+# for each GvpA hit, search the corresponding genome GFF file
+# and extract all CDS genes within the +/- 2000 bp window
+# (( win_start < 1 )) && win_start=1 clamps any 0 values to 1
+# the gff file is passed directly to awk (not piped through grep)
+# to avoid stdin consumption which caused the loop to stop working
+while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
+    (( win_start < 1 )) && win_start=1
+    gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
+    if [[ -f "$gff" ]]; then
+        awk -F'\t' \
+            -v ws="$win_start" \
+            -v we="$win_end" \
+            -v gid="$genome_id" '
+        BEGIN { OFS="\t" }
+        /^#/ { next }
+        $3 == "CDS" && ($4 >= ws) && ($5 <= we) {
+            print gid, $0
+        }
+        ' "$gff"
+    else
+        echo "Missing GFF: $gff" >&2
+    fi
+done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_clamped.tsv"
+```
+
+Result: 4,601,004 rows
+
+---
+
+### Step 3 — Fix column alignment issue (Bash)
+```bash
+# the end position and attributes column were merged without a tab
+# this awk script collapses the variable middle section back into one column
+awk -F'\t' 'BEGIN{OFS="\t"}
+{
+  n = NF
+  left = ""
+  for (i = 1; i <= 7; i++) left = left (i>1 ? OFS : "") $i
+  right = ""
+  for (i = n-1; i <= n; i++) right = right OFS $i
+  desc = ""
+  for (i = 8; i <= n-2; i++) desc = desc (i>8 ? " " : "") $i
+  print left OFS desc right
+}' "/Volumes/Crucial X9/data/neighbouring_genes_clamped.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_clamped_fixed.tsv"
+```
+
+Result: 4,601,004 rows — no rows lost, only column alignment fixed.
+No duplicates found in this version (distinct() returned same number).
+
+---
+
+### Step 4 — Prepare fasta IDs for inner join (Bash)
+```bash
+# extract sequence IDs from the 8K dereplicated fasta file
+# grep keeps only header lines (starting with >)
+# sed removes the > character
+# cut keeps only the ID before the first space
+grep "^>" "/Volumes/Crucial X9/data/gvpa_filtered_24728_derep_rep_seq.fasta" | \
+  sed 's/^>//' | cut -d' ' -f1 \
+  > "/Volumes/Crucial X9/data/fasta_ids_8k.tsv"
+```
+
+Result: 8,369 unique protein IDs
+
+---
+
+### Step 5 — Inner join 24K taxonomy table with 8K sequences (R)
+```r
+# load the full 24K taxonomy table
+data <- read_tsv("/Volumes/Crucial X9/data/gvp_genes_positions_taxonomy_fixed.tsv",
+                 col_names = FALSE)
+
+# load the 8K fasta IDs
+fasta_ids <- read_tsv("/Volumes/Crucial X9/data/fasta_ids_8k.tsv", col_names = "X5")
+
+# inner join — keeps only rows present in both tables
+# X5 is the hmm_key column (GCF_xxxxxx|WP_xxxxxx format)
+data_8k <- inner_join(data, fasta_ids, by = "X5")
+
+# remove duplicates — keep one row per protein ID
+data_8k_unique <- data_8k %>% distinct(X5, .keep_all = TRUE)
+
+nrow(data_8k_unique)  # 8369
+
+write_tsv(data_8k_unique, "/Volumes/Crucial X9/data/gvpa_8k_with_taxonomy_unique.tsv")
+```
+
+Result: 8,369 rows — one row per sequence, with full taxonomy attached
+
+---
+
+### Step 6 — Load tree and metadata in R (ggtree)
+```r
+library(ggtree)
+library(ape)
+library(tidyverse)
+
+# read the tree — [[1]] selects the first tree from the file
+tree <- ape::read.tree("/Volumes/Crucial X9/data/tree_file.nwk")[[1]]
+
+# check
+print(tree)           # Phylogenetic tree with 8369 tips
+length(tree$tip.label) # 8369
+
+# prepare metadata table — label must match tree tip labels exactly
+metadata <- read_tsv("/Volumes/Crucial X9/data/gvpa_8k_with_taxonomy_unique.tsv",
+                     col_names = FALSE) %>%
+  select(label = X5, phylum = X33) %>%
+  mutate(phylum = str_replace(phylum, "p__", ""))
+
+# confirm all tips have metadata
+metadata %>% filter(label %in% tree$tip.label) %>% nrow()  # 8369
+
+# plot tree coloured by phylum
+# %<+% is ggtree's operator for joining metadata to the tree
+p <- ggtree(tree, layout = "rectangular") %<+% metadata +
+  geom_tippoint(aes(color = phylum), size = 0.3) +
+  theme_tree2() +
+  theme(legend.position = "right") +
+  labs(color = "Phylum")
+p
+```

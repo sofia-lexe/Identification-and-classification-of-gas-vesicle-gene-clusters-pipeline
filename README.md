@@ -1368,6 +1368,63 @@ done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
 Result: 24,728 rows — same as input but with contig ID added as column 6.
 Example row: GCF_000005825.2  3803711  3803971  3801711  3805971  NC_013791.2
 
+## Clamping win_start to minimum of 1
+
+### Background
+After setting negative window start values to 0 using pmax(0, ...) in R, 
+a further issue was discovered: a win_start value of 0 is still problematic 
+in the bash loop. GFF files use 1-based coordinates — position 0 does not 
+exist. When awk searches for features with $4 >= 0, it matches every single 
+CDS feature in the entire contig since all positions are greater than or 
+equal to 0.
+
+This was discovered when genome GCF_900092015 showed approximately 14,000 
+neighbouring gene matches — far more than biologically plausible. Investigation 
+revealed the genome had 4 contig versions, 3 of which had GvpA genes starting 
+near position 1, causing the subtracted window start to reach 0.
+
+### Fix — clamp win_start to 1 inside the bash loop
+```bash
+# added as the first line inside the while loop
+# (( win_start < 1 )) uses bash arithmetic evaluation
+# if win_start is 0 or negative, it gets reset to 1 before being passed to awk
+(( win_start < 1 )) && win_start=1
+```
+
+This line was added at the top of the while loop, before the gff path is 
+defined:
+
+```bash
+while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
+    (( win_start < 1 )) && win_start=1   # clamp to minimum of 1
+    gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
+    if [[ -f "$gff" ]]; then
+        awk -F'\t' \
+            -v ws="$win_start" \
+            -v we="$win_end" \
+            -v gid="$genome_id" '
+        BEGIN { OFS="\t" }
+        /^#/ { next }
+        $3 == "CDS" && ($4 >= ws) && ($5 <= we) {
+            print gid, $0
+        }
+        ' "$gff"
+    fi
+done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
+> "/Volumes/Crucial X9/data/neighbouring_genes_clamped.tsv"
+```
+
+### Why this is separate from the pmax(0, ...) fix in R
+- The R fix sets negative values to 0 — preventing negative numbers
+- The bash fix sets 0 values to 1 — preventing the invalid GFF coordinate 0
+- Both fixes together ensure win_start is always a valid GFF position (>= 1)
+
+### Result
+The clamping step alone did not reduce the row count significantly (4,601,004 
+rows before and after) because only 857 rows had win_start = 0, and changing 
+0 to 1 only shifts the window by 1 bp — not enough to exclude any genes. 
+The real fix for the inflated row count came later with the contig ID filter 
+(see Neighbouring genes extraction 3.0).
 ---
 
 ### Code 2 — Extract neighbouring genes with contig ID filter (Bash)

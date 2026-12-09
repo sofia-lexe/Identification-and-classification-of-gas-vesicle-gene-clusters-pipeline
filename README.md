@@ -1,78 +1,8 @@
-# Workflow_thesis-
 
-# Getting to know taxonomy data
-
-## Loading libraries
-```r
-library(tidyverse)   # core data manipulation and plotting
-library(tidylog)     # prints a summary of every operation (useful for checking what changed)
-library(openxlsx)    # read/write Excel files
-library(readr)       # fast file reading
-```
-## Creating a table & print it
-```r
-my_table <- tibble(
-  col_a = 1:5,
-  col_b = letters[1:5],
-  col_c = seq(10, 50, by = 10),
-  class = c("Alphaproteobacteria", "Gammaproteobacteria", "Gemmatimonaadota")
-)
-print(my_table)
-```
-## Filtering table
-```r
-filtered_table <- my_table %>% #pipe means "and then" 
-  filter(class == "Alphaproteobacteria" | class == "Gammaproteobacteria") %>%
-  glimpse()   #glimpse() shows columns as rows -> useful for wide tables
-
-dim(filtered_table)  # check dimensions ->rows and columns
-```
-## Loading and splitting GTDB taxonomy
-
-#split taxonomic levels from one semicolon into separate columns with seperate wider delim() 
-#c indicates class levels in GTDB naming
-```r
-bacterial_taxonomy <- read_tsv("bac120_taxonomy.tsv", col_names = FALSE) %>%
-  separate_wider_delim(
-    delim = ";", X2,
-    names = c("domain", "phylum", "class", "order", "family", "genus", "species")
-  ) %>%
-  glimpse()
-```
-## Counting genomes per phylum
-```r
-phylum_count <- bacterial_taxonomy %>%
-  group_by(phylum) %>%
-  count() %>%
-  arrange(desc(n)) %>%
-  print()
-```
-## Counting genomes per class
-```r
-class_count <- bacterial_taxonomy %>%
-  group_by(class) %>%
-  count() %>%
-  arrange(desc(n)) %>%
-  print()
-```
-## Filtering for Alpha- and Gammaproteobacteria
-```r
-alpha_gammaproteobacteria <- bacterial_taxonomy %>%
-  filter(class == "c__Alphaproteobacteria" | class == "c__Gammaproteobacteria") %>%
-  glimpse()
-```
-## Exporting accessions for those classes
-```r
-accession_alpha_gamma <- alpha_gammaproteobacteria %>%
-  select(X1) %>%
-  print() %>%
-  write_tsv("accession_gamma.tsv", col_names = FALSE)
-```
 # Preparation of accessions 
 
 ## Cleaning accession numbers in R studio
 ```r
-setwd("/Users/fia/Desktop/Bachelor thesis folder")
 library(tidyverse)
 
 bacterial_taxonomy <- read_tsv("bacterial_phyla_first_Sofia.tsv", col_names = FALSE)
@@ -89,7 +19,7 @@ write_csv(acessions_taxonomy, "acessions_taxonomy.csv", col_names = FALSE)
 ```
 ## Downloading genomes in Bash
 ```r
-conda activate datasets_hmmer  # activate environment with datasets and hmmer tools
+conda activate datasets_hmmer  
 
 cat acessions_taxonomy.csv | while read i
 do
@@ -102,11 +32,9 @@ while read accession; do
   unzip "${accession}.zip" -d "$accession"
 done < accessions.csv
 ```
-#datasets is an NCBI command-line tool. --include protein downloads the .faa (protein FASTA) file. Each genome is saved as a separate zip file named by its accession
 
 ## Test run with random genome selection
 
-#Before running on all genomes, a test was done with 10 randomly selected genomes to check the file structure and renaming process.
 ```r
 mkdir test
 mv GCF* test          # move all GCF folders into test/
@@ -152,17 +80,6 @@ find . -type f -name '*.faa' | while read -r faa; do
   echo "Running hmmsearch on $faa -> $outfile"
   hmmsearch gvpa.hmm "$faa" > "$outfile"
 ```
-#hmmsearch compares each protein sequence against the GvpA HMM profile
-
-#e-value measures how likely a match is by chance —> lower = better 
-
-#score summarises match quality —> higher = better
-
-#genomes with multiple GvpA-like proteins appear multiple times in the output.
-
-## Merging and cleaning hmmsearch output in Bash
-
-#### Merging and removing hashtags 
 
 #merging all files into one and removing hashtags
 ```r
@@ -188,7 +105,6 @@ View(all_hmmsearch_nohashtags_tidy)  # open table viewer
 ```
 # Analysing HMMer results & Taxonomy in R studio
 ```r
-setwd("/Users/fia/Desktop/Bachelor thesis folder")
 library(tidyverse)
 library(tidylog)
 ```
@@ -205,7 +121,7 @@ hmm_search_filtered <- all_hmmsearch_nohashtags_tidy %>%
   filter(X6 >= 95) %>%
   mutate(overlap = str_sub(X1, start = 1, end = 13))  # first 13 chars = GCF accession
 ```
-## Loading updated taxonomy file(from Vojtech)
+## Loading updated taxonomy file
 ```r
 bacterial_tax <- read_tsv("bac_taxonomy_gtdb_ncbi.tsv")
 ```
@@ -217,43 +133,6 @@ hmm_taxonomy <- left_join(hmm_search_filtered, bacterial_tax, by = "overlap")
 ```r
 sum(is.na(hmm_taxonomy$phylum))
 ```
-#str_sub()-> extracts a substring
-
-# Creating a plot in R studio
-
-## Creating a bar chart
-```r
-hmm_taxonomy %>%
-  filter(!is.na(phylum)) %>%
-  count(phylum) %>%
-  ggplot(aes(x = reorder(phylum, n), y = n)) +
-  geom_bar(stat = "identity") +
-  coord_flip() +
-  theme_minimal() +
-  labs(x = "Phylum", y = "Number of hits", title = "HMM hits per bacterial phylum")
-  ```
-  ![Rplot02](https://hackmd.io/_uploads/SJgqawgqWx.png)
-
-
-## Creating a point chart 
-```r
-ggplot(aes(x = reorder(phylum, n), y = n, fill = phylum)) +
-  geom_point(size = 5, alpha = 1, shape = 22, color = "black") +
-  coord_flip() +
-  theme(panel.grid.minor = element_blank(),
-```
-#reorder(phylum, n)-> sorts the phyla by count 
-
-#coord_flip()-> rotates axes that phylum names appear horizontally
-
-#theme_minimal()-> removes the grey background
-
-#RColorBrewer-> insert color palette
-
-![plot_polished](https://hackmd.io/_uploads/HkR_TPl9-l.jpg)
-
-
-
 
 ## Exporting GvpA - positive accessions for GFF download
 
@@ -263,29 +142,6 @@ unique_accessions <- distinct(hmm_search_filtered, overlap)
 write_tsv(unique_accessions, "gvp_positive_accessions.tsv", col_names = FALSE)
 ```
 # Downloading & preparing GFF files
-
-## Error step
-
-### Downloading GFF files from NCBI
-```r
-conda activate datasets_hmmer
-
-datasets download genome accession \
-  --inputfile gvp_positive_accessions.tsv \
-  --dehydrated --filename my-genomes.zip --include gff3
-```
-### Unzipping placeholder
-```r
-Unzip the placeholder
-unzip my-genomes.zip -d my-genomes
-```
-### Rehydrateing
-```r
-datasets rehydrate --directory my-genomes
-```
-#Only 15,616 of 15,618 genomes downloaded successfully on first attempt. datasets rehydrate was run again to fetch the missing 2, but there were commands missing and it didn't work!
-
-## "Downloading" files
 
 #GFF files were transferred from the server to an external disc
 
@@ -307,113 +163,21 @@ mv -- "$file" "$renamed"
 done
 ```
 
-
-#awk-> awk reads each row of the GFF file and prints the genome accession 
-
-#followed by tab and original row -> effectively inserts a new first column containing the GCF identifier.
-
 ## Merging all modified GFF files
-
-### Incomplete merge 
-```r
-find . -name "*_modified.gff" -print0 | xargs -0 cat > Volumes/Crucial\ X9/data/merged_gff.gff#
 ```
-#first merge command produced a file with only 6,777 unique GCF accessions instead of the expected 15,618. 
-
-#find . uses a relative path instead of absolute path
-
-#output path is missing a leading / —> writes to Volumes/... instead of /Volumes/... -> saving file in wrong location
-
-### Fixed merged command
-```r
 find /Volumes/Crucial\ X9/data/ -name "*_modified.gff" -print0 | xargs -0 cat > /Volumes/Crucial\ X9/data/merged_gff_new.gff
 ```
 ## Removing comment lines
-```r
+```
 grep -v "^#" /Volumes/Crucial\ X9/data/merged_gff_new.gff > /Volumes/Crucial\ X9/data/merged_gff_nohashtags.gff
 ```
 ## Filtering CDS rows
-```r
+```
 awk -F"\t" '$4 == "CDS"' /Volumes/Crucial\ X9/data/merged_gff_nohashtags.gff > /Volumes/Crucial\ X9/data/merged_gff_nohashtags_cds_new.gff
 ```
-#filtering for CDS rows keeps only protein-coding sequences -> needed to identify chromosomal positions of GvpA genes
 
 # Joining GFF with HMmer Results
 
-## R script -> Error
-
-### First try did not merge correctly
-```r
-setwd("/Volumes/Crucial X9/data/")
-library(tidyverse)
-
-gff_table <- read_tsv("merged_gff_nohashtags_cds.gff", comment = "#", col_names = F)
-
-cleaned_gff <- gff_table %>%
-  filter(X4 == "CDS") %>%
-  select(genome_id = X1, type = X4, start = X5, end = X6, accession = X10)
-
-hmm_table <- read_tsv("hmm_taxonomy_final.tsv")
-final_data <- left_join(cleaned_gff, hmm_table, by = "accession")
-write_tsv(final_data, "gvp_genes_positions_taxonomy.tsv")
-```
-#join was by a single 'accession' column-> accession in the GFF (protein_id=WP_...) & in hmm table (GCF_...|WP_...) were in different formats-> nothing matched
-
-### Second try -> splitting accession into two columns
-```r
-cleaned_gff <- gff_table %>%
-  filter(X4 == "CDS") %>%
-  select(genome_id = X1, type = X4, start = X5, end = X6, accession = X10) %>%
-  separate_wider_delim(accession, delim = "|", names = c("column_a", "column_b"))
-```
-#Split accession column in hmm table
-```r
-hmm_table <- read_tsv("hmm_taxonomy_final.tsv") %>%
-  separate_wider_delim(accession, delim = "|", names = c("column_a", "column_b"))
-
-final_data <- left_join(cleaned_gff, hmm_table, by = c("column_a", "column_b"))
-```
-#R could not load 18GB of GFF files-> read tsv hung for hours
-
-### Third try -> using fread() from data.table
-```r
-library(data.table)
-
-gff_table <- fread(
-  cmd = "grep -v '^#' merged_gff_nohashtags_cds.gff",
-  sep = "\t", header = FALSE,
-  select = c(1, 4, 5, 6, 10)  # only load needed columns
-)
-
-cleaned_gff <- gff_table[V4 == "CDS"] %>% 
-```
-#still hung for hours without comlpeting 
-
-## Bash pipeline for joining
-
-### Incomplete joining
-```r
-awk -F'\t' 'NR==FNR {
-    key = $1;
-    hmm[key] = $0
-    next
-}
-FNR==1 { next }
-{
-    split($10, a, "protein_id=");
-    split(a[2], b, ";");
-    wp = b[1];
-    key = $1 "|" wp;
-    if (key in hmm)
-        print $1 "\tCDS\t" $5 "\t" $6 "\t" hmm[key]
-}' \
-/Volumes/Crucial\ X9/data/hmm_taxonomy_final.tsv \
-/Volumes/Crucial\ X9/data/merged_gff_nohashtags_cds.gff \
-> /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy.tsv
-```
-#file was created but empty-> nothing was merged
-
-### Complete joining
 ```r
 awk -F'\t' 'NR==FNR {
     if (NR==1) next;
@@ -454,7 +218,7 @@ FNR==1 { print; next }
 
 wc -l /Volumes/Crucial\ X9/data/unmerged_hmm_rows.tsv
 ```
-#24160-> same as whole hmm file —> nothing matched!
+
 
 ## Using column 5 of merged file as key
 ```r
@@ -462,7 +226,7 @@ wc -l /Volumes/Crucial\ X9/data/unmerged_hmm_rows.tsv
 
 GCF_000013205|WP_011429717.1 -> 0 hits in gff
 ```
-#WP accession was absent from GFF file for that genome —> no code error.
+
 
 ## Comparing unique GCF counts across files
 
@@ -474,17 +238,9 @@ cut -f1 /Volumes/Crucial\ X9/data/hmm_taxonomy_final.tsv | cut -d'|' -f1 | sort 
 ```r
 cut -f1 /Volumes/Crucial\ X9/data/merged_gff_nohashtags_cds.gff | sort -u | wc -l
 ```
-#GFF merge was incomplete (only 6,777 of 15,618 genomes)
 #redone with absolute path
 
-## Final results
-
-![Screenshot 2026-03-24 at 10.28.42](https://hackmd.io/_uploads/BJrLKRyiZx.png)
-
 # Identifying and fixing column alignment issues
-
-#Background:
-The merged output file had a text description column (from the hmm table) that contained spaces. Since the file is tab separated, these spaces caused the description to split into multiple columns, pushing all taxonomy columns out of alignment for 5,416 rows. This was identified by checking whether column X30 contained the expected GCF accession.
 
 ## Step 1 — Identify misaligned rows in R
 ```r
@@ -504,11 +260,8 @@ table2 <- data %>%
 write_tsv(table2, "table2.tsv")
 ```
 
-## Step 2 — Fix alignment with awk (Bash)
-```bash
-# Takes first 22 columns fixed, collapses variable middle into one description
-# column, then takes last 11 columns fixed
-# Result: every row has the same number of columns regardless of description length
+## Step 2 — Fix alignment with awk 
+```
 awk -F'\t' 'BEGIN{OFS="\t"}
 NR==1 { print $0; next }
 {
@@ -525,7 +278,7 @@ NR==1 { print $0; next }
 ```
 
 ### Step 3 — Verify the fix
-```bash
+```
 # Check the fixed file has the same number of rows
 wc -l /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy_fixed.tsv
 # Expected: 24728
@@ -533,11 +286,6 @@ wc -l /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy_fixed.tsv
 # Check the first two rows look correct
 head -2 /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy_fixed.tsv | cat
 ```
-
-## Result
-The fixed file `gvp_genes_positions_taxonomy_fixed.tsv` has 24,728 rows with consistent column alignment throughout. All subsequent R plots use this fixed file.
-
-
 
 # Creating plots in R studio
 
@@ -572,79 +320,209 @@ print(overall_statistics)
 
 ## Per genome statistics
 
-#calculates mean, median, SE, max and gene count per genome
 ```r
+library(tidyverse)
+library(ggplot2)
+library(ggtext)
+
+data <- read_tsv("gvp_genes_positions_taxonomy_fixed.tsv", col_names = FALSE) %>%
+  rename(genome_id = X1, type = X2, start = X3, end = X4,
+         hmm_key = X5, hmm_score = X10) %>%
+  mutate(
+    length = end - start,
+    phylum = case_when(
+      str_starts(X28, "p__") ~ str_replace(X28, "p__", ""),
+      str_starts(X33, "p__") ~ str_replace(X33, "p__", ""),
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  filter(!is.na(phylum))
+
 per_genome_stats <- data %>%
-  group_by(genome_id) %>%
+  group_by(genome_id, phylum) %>%
   summarise(
     mean       = mean(length, na.rm = TRUE),
     median     = median(length, na.rm = TRUE),
     se         = sd(length, na.rm = TRUE) / sqrt(n()),
     max        = max(length, na.rm = TRUE),
-    gene_count = n()
+    gene_count = n(),
+    .groups    = "drop"
   )
+
+hmm_cutoff <- 90
+```
+# Plot 1 — CDS length distribution 
+
+```r
+data_p1 <- data %>%
+  mutate(group = if_else(phylum == "Actinomycetota",
+                         "Actinomycetota", "Other Phyla"))
+
+medians_p1 <- data_p1 %>%
+  group_by(group) %>%
+  summarise(med = median(length, na.rm = TRUE), .groups = "drop")
+
+plot1 <- ggplot(data_p1, aes(x = length)) +
+  geom_histogram(data = select(data_p1, -group),
+                 binwidth = 5, fill = "grey70", colour = "white") +
+  geom_histogram(aes(fill = group), binwidth = 5, colour = "white") +
+  geom_vline(data = medians_p1, aes(xintercept = med),
+             linetype = "dashed", colour = "black", linewidth = 0.6) +
+  geom_text(data = medians_p1,
+            aes(x = med, y = Inf, label = paste0("Median: ", round(med), " bp")),
+            hjust = -0.1, vjust = 1.5, size = 3.5, inherit.aes = FALSE) +
+  facet_wrap(~group) +
+  scale_fill_manual(values = c("Actinomycetota" = "#de2d26",
+                               "Other Phyla"    = "#756bb1"),
+                    guide = "none") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  coord_cartesian(xlim = c(130, 620)) +
+  theme_classic(base_size = 12) +
+  theme(panel.background = element_rect(fill = "grey92", colour = NA),
+        strip.background = element_rect(fill = "grey95"),
+        strip.text       = element_text(face = "bold")) +
+  labs(x = "Gene length (bp)", y = "Number of genes")
+
+plot1
+ggsave("plot1_gvpa_length_distribution.pdf", plot1, width = 10, height = 5)
+```
+# PLOT 2: HMM score distribution 
+ ```
+plot2 <- ggplot(data, aes(x = hmm_score)) +
+  geom_histogram(binwidth = 1, fill = "#4575b4", colour = "white") +
+  geom_vline(xintercept = hmm_cutoff, linetype = "dashed",
+             colour = "firebrick", linewidth = 0.8) +
+  annotate("text", x = hmm_cutoff + 1, y = Inf,
+           label = paste0("Cutoff (", hmm_cutoff, ")"),
+           hjust = 0, vjust = 1.5, colour = "firebrick", fontface = "bold") +
+  scale_x_continuous(breaks = seq(90, 140, 5)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  coord_cartesian(xlim = c(89, 141)) +
+  theme_classic(base_size = 12) +
+  labs(x = "HMM score", y = "Number of hits")
+
+plot2
+ggsave("plot2_hmm_score_histogram.pdf", plot2, width = 8, height = 5)
+```
+# PLOT 3: Phylum-level taxonomic distribution 
+```
+phylum_pct <- data %>%
+  distinct(genome_id, phylum) %>%
+  count(phylum, name = "n_genomes") %>%
+  mutate(pct = n_genomes / sum(n_genomes) * 100)
+
+phylum_pct_plot <- phylum_pct %>%
+  mutate(phylum_plot = if_else(pct < 1, "Other", phylum)) %>%
+  group_by(phylum_plot) %>%
+  summarise(pct = sum(pct), .groups = "drop") %>%
+  mutate(phylum_plot = factor(
+    phylum_plot,
+    levels = c("Other", setdiff(phylum_plot[order(pct)], "Other"))
+  ))
+
+plot3 <- ggplot(phylum_pct_plot, aes(x = pct, y = phylum_plot)) +
+  geom_segment(aes(x = 0, xend = pct, yend = phylum_plot),
+               colour = "grey60", linewidth = 0.8) +
+  geom_point(size = 4, colour = "#756bb1") +
+  # for a different colour per phylum instead, use:
+  # geom_point(aes(colour = phylum_plot), size = 4, show.legend = FALSE)
+  geom_text(aes(label = paste0(round(pct, 1), "%")),
+            hjust = -0.5, size = 3.5) +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.12))) +
+  theme_classic(base_size = 12) +
+  labs(x = "Percentage of genomes (%)", y = "Phylum")
+
+plot3
+ggsave("plot3_taxonomy_lollipop.pdf", plot3, width = 8, height = 4.5)
 ```
 
-## Plot 1 — CDS length distribution histogram
-```r
-plot1_length_hist <- ggplot(data, aes(x = length)) +
-  geom_histogram(binwidth = 50, fill = "#9ecae1", color = "white", alpha = 0.85) +
-  theme_minimal() +
-  labs(title = "CDS length distribution of GvpA hits",
-       x = "Gene length (bp)", y = "Number of genes") +
-  xlim(0, 800)
-ggsave("plot1_length_histogram.pdf", plot1_length_hist, width = 7, height = 4)
+# PLOT 4: Mean GvpA copies per genome by phylum 
+```
+phylum_copies <- per_genome_stats %>%
+  group_by(phylum) %>%
+  summarise(
+    n_genomes   = n(),
+    total_hits  = sum(gene_count),
+    mean_copies = mean(gene_count),
+    se          = sd(gene_count) / sqrt(n()),
+    .groups     = "drop"
+  ) %>%
+  arrange(mean_copies) %>%
+  mutate(
+    phylum_label = paste0(phylum, "\nn = ", format(n_genomes, big.mark = ",")),
+    phylum_label = factor(phylum_label, levels = phylum_label)
   )
+
+overall_mean <- mean(per_genome_stats$gene_count)
+
+plot4 <- ggplot(phylum_copies, aes(x = phylum_label, y = mean_copies)) +
+  geom_hline(yintercept = overall_mean, linetype = "dashed", colour = "grey40") +
+  geom_errorbar(aes(ymin = mean_copies - se, ymax = mean_copies + se),
+                width = 0.2, colour = "grey30", na.rm = TRUE) +
+  geom_point(aes(size = total_hits), shape = 21, fill = "#756bb1", colour = "grey20", stroke = 0.6) +
+  scale_size_continuous(
+    name   = "Number of hits",
+    trans  = "log10",
+    breaks = c(10, 100, 1000, 10000),
+    range  = c(2.2, 6.5),
+    labels = scales::comma
+  ) +
+  annotate("text", x = 0.6, y = overall_mean,
+           label = paste0("Overall mean = ", round(overall_mean, 2)),
+           hjust = 0, vjust = -0.7, size = 3.5, colour = "grey30") +
+  coord_cartesian(ylim = c(1, NA)) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.text.x       = element_text(angle = 45, hjust = 1),
+    plot.title        = element_text(face = "bold", size = 14),
+    legend.position   = c(0.14, 0.80),
+    legend.background = element_rect(fill = "white", colour = "grey80")
+  ) +
+  labs(
+    x = "Phylum",
+    y = expression("Mean " * italic("gvpA") * " copy number per genome ± SE")
+  )
+
+plot4
+ggsave("plot4_mean_copies_per_phylum.pdf", plot4, width = 10, height = 7)
 ```
 
-## Plot 2 — Gene count per genome boxplot
-```r
-plot2_gene_boxplot <- ggplot(per_genome_stats, aes(y = gene_count)) +
-  geom_boxplot(fill = "#a6bddb", color = "#1F4E79", alpha = 0.8, width = 0.4) +
-  theme_minimal() +
-  labs(title = "Distribution of GvpA gene count per genome",
-       x = "", y = "Number of GvpA genes per genome")
-ggsave("plot2_gene_count_boxplot.pdf", plot2_gene_boxplot, width = 5, height = 6)
+# PLOT 5: Top 10 genomes by GvpA gene count 
 ```
-
-## Plot 3 — Gene length statistics per genome
-#shows mean, median and max per genome as boxplots → coord_cartesian limits y axis without removing outliers
-```r
-plot3_per_genome <- per_genome_stats %>%
-  pivot_longer(cols = c(mean, median, max), names_to = "statistic", values_to = "value") %>%
-  ggplot(aes(x = statistic, y = value)) +
-  geom_boxplot(fill = "#9ecae1", color = "#1F4E79", alpha = 0.85) +
-  coord_cartesian(ylim = c(0, 700)) +
-  theme_minimal() +
-  labs(title = "Gene length statistics per genome",
-       x = "Statistic", y = "Gene length (bp)")
-ggsave("plot3_per_genome_stats.pdf", plot3_per_genome, width = 6, height = 4)
-```
-
-## Plot 4 — HMM score histogram
-```r
-plot4_hmm_hist <- ggplot(data, aes(x = hmm_score)) +
-  geom_histogram(binwidth = 5, fill = "#a6bddb", color = "white", alpha = 0.85) +
-  theme_minimal() +
-  labs(title = "HMM score distribution of GvpA hits",
-       x = "HMM score", y = "Number of hits")
-ggsave("plot4_hmm_score_histogram.pdf", plot4_hmm_hist, width = 8, height = 5)
-```
-
-## Plot 5 — Top 10 genomes by gene count
-#coord_flip() → GCF names on y axis so they are readable
-```r
 top10_genomes <- per_genome_stats %>%
   arrange(desc(gene_count)) %>%
   slice_head(n = 10)
 
-plot5_top10_bar <- ggplot(top10_genomes, aes(x = reorder(genome_id, gene_count), y = gene_count)) +
-  geom_bar(stat = "identity", fill = "#a6bddb", color = "#1F4E79", alpha = 0.85) +
-  coord_flip() +
-  theme_minimal() +
-  labs(title = "Top 10 genomes by GvpA gene count",
-       x = "Genome (GCF accession)", y = "Number of GvpA genes")
-ggsave("plot5_top10_genomes_barplot.pdf", plot5_top10_bar, width = 8, height = 5)
+top10_taxonomy <- data %>%
+  filter(genome_id %in% top10_genomes$genome_id) %>%
+  select(genome_id, species = X33) %>%
+  distinct(genome_id, .keep_all = TRUE) %>%
+  mutate(species = str_replace(species, "s__", ""))
+
+top10_plot_data <- top10_genomes %>%
+  select(genome_id, gene_count) %>%
+  left_join(top10_taxonomy, by = "genome_id") %>%
+  mutate(label = paste0(species, " (", genome_id, ")"))
+
+y_max <- max(top10_plot_data$gene_count) + 2
+
+plot5 <- ggplot(top10_plot_data,
+                aes(x = reorder(label, gene_count), y = gene_count)) +
+  geom_segment(aes(xend = reorder(label, gene_count), y = 0, yend = gene_count),
+               colour = "grey70", linewidth = 0.8) +
+  geom_point(size = 8, colour = "#756bb1") +
+  geom_text(aes(label = gene_count), vjust = -1.8, size = 10) +
+  scale_y_continuous(breaks = seq(0, y_max, by = 2),
+                     limits = c(0, y_max),
+                     expand = expansion(mult = c(0, 0))) +
+  theme_classic(base_size = 16) +
+  theme(axis.text.x = element_text(angle = 60, hjust = 1, size = 17),
+        plot.title  = element_text(face = "bold", size = 14)) +
+  labs(
+       x = "Species", y = "Number of GvpA genes")
+
+plot5
+ggsave("plot5_top10_genomes.pdf", plot5, width = 17, height = 12)
 ```
 
 # Identifying names of top 10 genomes
@@ -653,7 +531,6 @@ ggsave("plot5_top10_genomes_barplot.pdf", plot5_top10_bar, width = 8, height = 5
 ```r
 colnames(data)
 ```
-#show us what's in those columns 
 ```r
 data %>% select(genome_id, X32, X33, X34, X35, X36, X37, X38) %>% head(3)
 ```
@@ -750,195 +627,56 @@ plot_overall
 ggsave("plot0_overall_stats.pdf", plot_overall, width = 5, height = 5)
 ```
 
-## Plot 1 — CDS length distribution histogram
-```r
-# binwidth = 10 for finer resolution; xlim cuts off rare outliers above 800bp
-plot1_length_hist <- ggplot(data, aes(x = length)) +
-  geom_histogram(binwidth = 10, fill = "#9ecae1", color = "white", alpha = 0.85) +
-  theme_minimal() +
-  theme(panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 14)) +
-  labs(title = "CDS length distribution of GvpA hits",
-       x = "Gene length (bp)", y = "Number of genes") +
-  xlim(0, 800)
-plot1_length_hist
-ggsave("plot1_length_histogram.pdf", plot1_length_hist, width = 7, height = 4)
-```
-
-## Plot 2 — Gene count per genome boxplot
-```r
-plot2_gene_boxplot <- ggplot(per_genome_stats, aes(y = gene_count)) +
-  geom_boxplot(fill = "#a6bddb", color = "#1F4E79", alpha = 0.8, width = 0.4) +
-  theme_minimal() +
-  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
-        panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 14)) +
-  labs(title = "Distribution of GvpA gene count per genome",
-       x = "", y = "Number of GvpA genes per genome")
-plot2_gene_boxplot
-ggsave("plot2_gene_count_boxplot.pdf", plot2_gene_boxplot, width = 5, height = 6)
-```
-
-## Plot 3 — Per genome mean and median boxplot
-```r
-# only mean and median shown; coord_cartesian zooms in without removing outliers
-plot3_per_genome <- per_genome_stats %>%
-  pivot_longer(cols = c(mean, median), names_to = "statistic", values_to = "value") %>%
-  ggplot(aes(x = statistic, y = value)) +
-  geom_boxplot(fill = "#9ecae1", color = "#1F4E79", alpha = 0.85) +
-  coord_cartesian(ylim = c(0, 700)) +
-  theme_minimal() +
-  theme(panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 14)) +
-  labs(title = "Gene length statistics per genome",
-       x = "Statistic", y = "Gene length (bp)")
-plot3_per_genome
-ggsave("plot3_per_genome_stats.pdf", plot3_per_genome, width = 5, height = 4)
-```
-
-## Plot 4 — HMM score histogram
-```r
-# binwidth = 1 for finer resolution
-plot4_hmm_hist <- ggplot(data, aes(x = hmm_score)) +
-  geom_histogram(binwidth = 1, fill = "#a6bddb", color = "white", alpha = 0.85) +
-  theme_minimal() +
-  theme(panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 14)) +
-  labs(title = "HMM score distribution of GvpA hits",
-       x = "HMM score", y = "Number of hits")
-plot4_hmm_hist
-ggsave("plot4_hmm_score_histogram.pdf", plot4_hmm_hist, width = 8, height = 5)
-```
-
-## Plot 5 — Top 10 genomes by GvpA gene count
-```r
-# get top 10 genomes by gene count
-top10_genomes <- per_genome_stats %>%
-  arrange(desc(gene_count)) %>%
-  slice_head(n = 10)
-
-# get taxonomy for top 10 — X32 = genus, X33 = species in fixed file
-top10_taxonomy <- data %>%
-  filter(genome_id %in% top10_genomes$genome_id) %>%
-  select(genome_id, phylum = X33, species = X33) %>%
-  distinct(genome_id, .keep_all = TRUE)
-
-# build clean label: species + GCF accession to make each bar unique
-label_table <- top10_taxonomy %>%
-  mutate(
-    species_clean = str_replace(species, "s__", ""),
-    label = species_clean
-  ) %>%
-  select(genome_id, label)
-
-top10_plot_data <- top10_genomes %>%
-  select(genome_id, gene_count) %>%
-  left_join(label_table, by = "genome_id") %>%
-  mutate(label = paste0(label, "\n(", genome_id, ")"))
-
-plot5_top10_named <- ggplot(top10_plot_data,
-    aes(x = reorder(label, gene_count), y = gene_count)) +
-  geom_bar(stat = "identity", fill = "#a6bddb", color = "#1F4E79", alpha = 0.85) +
-  coord_flip() +
-  theme_minimal() +
-  theme(panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 14),
-        axis.text.y = element_text(size = 8)) +
-  labs(title = "Top 10 genomes by GvpA gene count",
-       x = "Species", y = "Number of GvpA genes")
-plot5_top10_named
-ggsave("plot5_top10_named.pdf", plot5_top10_named, width = 11, height = 6)
-```
 
 # Filtering GvpA sequences for phylogenetic tree
 
-## Background
-From the faa file containing ~47,000 sequences with any GvpA hit, 
-the goal is to filter this down to the 24,728 high-confidence hits (score >= 95) 
-that are in the final joined table, to use as input for the phylogenetic tree.
-
-### Step 1 — Extract hmm_key column in R
+## Extract hmm_key column in R
 ```r
-# extracted all unique protein IDs from the final data table
-# hmm_key format is GCF_xxxxxx|WP_xxxxxx — matches the faa file headers
 hmm_keys <- data %>%
   select(hmm_key) %>%
   distinct()
 
 write_tsv(hmm_keys, "/Volumes/Crucial X9/data/hmm_keys_24728.txt", col_names = FALSE)
 ```
-This created a plain text file with one protein ID per line, 
-used by seqkit to know which sequences to keep.
-
-### Step 2 — Check faa file header format (Bash)
 ```bash
 # verify that the header format matches the hmm_key format
 head -5 /Volumes/Crucial\ X9/data/all_sequences_with_any_hit_from_gvpa.faa
 ```
-Result confirmed headers use the same format as hmm_key:
-`>GCF_000005825|WP_012960856.1 MULTISPECIES: gas vesicle protein...`
 
-### Step 3 — Install seqkit (Bash)
-```bash
-# seqkit is a tool for manipulating fasta/fastq files
-# installed Homebrew first 
+## Installation seqkit 
+```
 brew install seqkit
 ```
 
-### Step 4 — Filtering sequences with seqkit (Bash)
-```bash
-#-f flag takes a file of pattern IDs to search for
-# keeps only sequences whose header matches an ID in hmm_keys_24728.txt
+## Filtering sequences with seqkit 
+```
 seqkit grep -f /Volumes/Crucial\ X9/data/hmm_keys_24728.txt \
   /Volumes/Crucial\ X9/data/all_sequences_with_any_hit_from_gvpa.faa \
   > /Volumes/Crucial\ X9/data/gvpa_filtered_24728.faa
 ```
-
-### Step 5 — Verifying result (Bash)
-```bash
-# counted sequences in filtered file (> marks every header line in fasta format)
+```
 grep -c "^>" /Volumes/Crucial\ X9/data/gvpa_filtered_24728.faa
 ```
 
-### Results
-- Patterns loaded: 24,137 unique protein IDs  
-- Sequences in filtered file: 24,137  
-- The difference from 24,728 rows in the data table is probably because some proteins 
-appeared in multiple genomes. They only need one sequence in the faa file  
-- Output file `gvpa_filtered_24728.faa` 
-
 # Dereplication of GvpA sequences
 
-## Background
-IQ-TREE was slow on 24,137 sequences. Many were 100% identical, so dereplication
-was performed to select one representative per identical group before alignment,
-without losing any biological information.
-
-## Step 1 — Install mmseqs2 (Bash)
-```bash
+## Installation of mmseqs2 
+```
 brew install mmseqs2
 ```
 
-## Step 2 — Run dereplication (Bash)
+## Dereplication 
+
 ```bash
-# --min-seq-id 1.0 groups only 100% identical sequences
-# output prefix: gvpa_filtered_24728_derep
-# mmseqs_tmp_derep: temporary working directory (created automatically)
 mmseqs easy-cluster gvpa_filtered_24728.faa gvpa_filtered_24728_derep mmseqs_tmp_derep \
   --min-seq-id 1.0 --cov-mode 0 --seq-id-mode 1 --cluster-mode 2
 ```
 
-## Step 3 — Check output (Bash)
-```bash
-# the representative sequences file is the input for alignment and IQ-TREE
+## Checking output 
+```
 grep -c ">" gvpa_filtered_24728_derep_rep_seq.fasta
 ```
 
-## Result
-- Input: 24,137 sequences
-- Output (`gvpa_filtered_24728_derep_rep_seq.fasta`): **8,369 representative sequences**
-- Reduction of ~65% by removing 100% identical duplicates
-- File shared with Vojtěch for alignment and phylogenetic tree construction on the server
 
 # Extracting neighbouring genes (+/- 2000 bp from GvpA hits)
 

@@ -7,7 +7,6 @@ library(tidyverse)
 
 bacterial_taxonomy <- read_tsv("bacterial_phyla_first_Sofia.tsv", col_names = FALSE)
 ```
-#Remove GB_ and RS_ prefixes from accession column
 ```
 acessions_taxonomy <- bacterial_taxonomy %>%
   select(X1) %>%

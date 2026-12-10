@@ -35,42 +35,42 @@ done < accessions.csv
 
 ## Test run with random genome selection
 
-```r
+```
 mkdir test
 mv GCF* test          # move all GCF folders into test/
 cd ~/Desktop/Bachelor\ thesis\ folder/test
 ```
-## Renameing protein.faa files to use accession name
-```r
+## Renaming protein.faa files to use accession name
+```
 for file in */*; do
   mv "$file" "${file%/*.faa}/${file%/*.faa}"
 done
 ```
 ## Copying all protein files into a single 'all' folder
-```r
+```
 mkdir all
 for file in */*; do
   cp -n "$file" all/
 done
 ```
-## Renameing files in all/ to .faa extension
-```r
+## Renaming files in all/ to .faa extension
+```
 for file in all/*; do
   *mv "$file" "${file%.*}".faa
 done
 ```
 ## Merging modified .faa files and verifying them
-```r
+```
 cat *_modified.faa > merged_bacteria.faa
 ```
-### Checking how many unique genomes are in the merged file
-```r
+## Checking how many unique genomes are in the merged file
+```
 grep '^>' merged_bacteria.faa | cut -d'|' -f1 | uniq | wc -l
 ```
 # HMMer screening for GvpA
 
 ## Running hmmersearch on all .faa files
-```r
+```
 mkdir results
 
 find . -type f -name '*.faa' | while read -r faa; do
@@ -81,19 +81,15 @@ find . -type f -name '*.faa' | while read -r faa; do
   hmmsearch gvpa.hmm "$faa" > "$outfile"
 ```
 
-#merging all files into one and removing hashtags
 ```r
 find . -type f -name '*.txt' | xargs grep -v '#' > all_hmmersearch_nohashtags.txt
 ```
-### Replacing spaces with a single tab 
+## Replacing spaces with a single tab 
 ```r
 sed 's/ \+/\t/g' all_hmmersearch_nohashtags.txt > all_hmmsearch_nohashtags_tidy.txt
 ```
-#sed -> stream editor that modifies text
-#s/ \+/\t/g -> replaces one or more spaces with a tab character
-
-## Loading hmmsearch results in R studio
-```r
+## Loading hmmsearch results 
+```
 library(readr)
 
 all_hmmsearch_nohashtags_tidy <- read_delim(
@@ -103,41 +99,38 @@ all_hmmsearch_nohashtags_tidy <- read_delim(
 
 View(all_hmmsearch_nohashtags_tidy)  # open table viewer
 ```
-# Analysing HMMer results & Taxonomy in R studio
-```r
+# Analysing HMMer results & Taxonomy 
+
+## Loading hmmer results
+```
 library(tidyverse)
 library(tidylog)
-```
-## Loading hmmer results
-```r
 all_hmmsearch_nohashtags_tidy <- read_delim(
   "all_hmmsearch_nohashtags_tidy.txt",
   delim = "\t", escape_double = FALSE, col_names = FALSE, trim_ws = TRUE
 )
 ```
 ## Filtering 
-```r
+```
 hmm_search_filtered <- all_hmmsearch_nohashtags_tidy %>%
   filter(X6 >= 95) %>%
   mutate(overlap = str_sub(X1, start = 1, end = 13))  # first 13 chars = GCF accession
 ```
 ## Loading updated taxonomy file
-```r
+```
 bacterial_tax <- read_tsv("bac_taxonomy_gtdb_ncbi.tsv")
 ```
 ## Joining and adding taxonomy info to hmmer hit
-```r
+```
 hmm_taxonomy <- left_join(hmm_search_filtered, bacterial_tax, by = "overlap")
 ```
 ## Checking number of hits that have unmatched taxonomies
-```r
+```
 sum(is.na(hmm_taxonomy$phylum))
 ```
 
-## Exporting GvpA - positive accessions for GFF download
-
-### Exporting unique accessions of genomes with GvpA hits
-```r
+## Exporting unique accessions of genomes with GvpA hits
+```
 unique_accessions <- distinct(hmm_search_filtered, overlap)
 write_tsv(unique_accessions, "gvp_positive_accessions.tsv", col_names = FALSE)
 ```
@@ -146,23 +139,22 @@ write_tsv(unique_accessions, "gvp_positive_accessions.tsv", col_names = FALSE)
 #GFF files were transferred from the server to an external disc
 
 ## Adding GCF accession column to each GFF file
-```r
+```
 for file in ./*/*.gff; do
   parent_dir=$(dirname "$file")
   parent_name=$(basename "$parent_dir")
   renamed="${parent_dir}/${parent_name}.gff"
   ```
-## Rename the file to match its folder name
-```r      
+## Renaming the file to match its folder name
+```     
 mv -- "$file" "$renamed"
 ```
-## Add GCF accession as first column using awk
-```r
+## Adding GCF accession as first column 
+```
   awk -v fname="$parent_name" 'BEGIN{FS=OFS="\t"} {print fname"\t"$0}' \
     "$renamed" > "${parent_dir}/${parent_name}_modified.gff"
 done
 ```
-
 ## Merging all modified GFF files
 ```
 find /Volumes/Crucial\ X9/data/ -name "*_modified.gff" -print0 | xargs -0 cat > /Volumes/Crucial\ X9/data/merged_gff_new.gff
@@ -177,8 +169,7 @@ awk -F"\t" '$4 == "CDS"' /Volumes/Crucial\ X9/data/merged_gff_nohashtags.gff > /
 ```
 
 # Joining GFF with HMmer Results
-
-```r
+```
 awk -F'\t' 'NR==FNR {
     if (NR==1) next;
     split($1, a, "|");
@@ -201,8 +192,8 @@ awk -F'\t' 'NR==FNR {
 ```
 # Identification of unmerged rows
 
-# Finding unmerged rows
-```r
+## Finding unmerged rows
+```
 awk -F'\t' 'NR==FNR {
     seen[$1] = 1;   # key by column 1 of merged file
     next
@@ -218,32 +209,23 @@ FNR==1 { print; next }
 
 wc -l /Volumes/Crucial\ X9/data/unmerged_hmm_rows.tsv
 ```
-
-
 ## Using column 5 of merged file as key
-```r
+```
 /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy.tsv | cut -f1,5
 
 GCF_000013205|WP_011429717.1 -> 0 hits in gff
 ```
 
-
 ## Comparing unique GCF counts across files
-
-#Unique GCFs in hmm table
-```r
-cut -f1 /Volumes/Crucial\ X9/data/hmm_taxonomy_final.tsv | cut -d'|' -f1 | sort -u | wc -l
 ```
-#Unique GCFs in GFF file (merged — first attempt)
-```r
 cut -f1 /Volumes/Crucial\ X9/data/merged_gff_nohashtags_cds.gff | sort -u | wc -l
 ```
 #redone with absolute path
 
 # Identifying and fixing column alignment issues
 
-## Step 1 — Identify misaligned rows in R
-```r
+## Identifying misaligned rows 
+```
 parsing_issue <- data %>%
   filter(!str_starts(X33, "p__"))
 
@@ -256,7 +238,7 @@ table2 <- data %>%
 write_tsv(table2, "table2.tsv")
 ```
 
-## Step 2 — Fix alignment with awk 
+## Fixing alignment issue
 ```
 awk -F'\t' 'BEGIN{OFS="\t"}
 NR==1 { print $0; next }
@@ -273,7 +255,7 @@ NR==1 { print $0; next }
 > /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy_fixed.tsv
 ```
 
-### Step 3 — Verify the fix
+## Verifying the fix
 ```
 wc -l /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy_fixed.tsv
 
@@ -283,7 +265,7 @@ head -2 /Volumes/Crucial\ X9/data/gvp_genes_positions_taxonomy_fixed.tsv | cat
 # Creating plots in R studio
 
 ## Loading data and calculating gene length
-```r
+```
 data <- read_tsv("gvp_genes_positions_taxonomy_new.tsv", col_names = FALSE) %>%
   rename(
     genome_id = X1,
@@ -297,8 +279,7 @@ data <- read_tsv("gvp_genes_positions_taxonomy_new.tsv", col_names = FALSE) %>%
 ```
 
 ## Overall summary statistics
-#printed to console — mean, median, SE, min, max of all gene lengths
-```r
+```
 overall_statistics <- data %>%
   summarise(
     mean   = mean(length, na.rm = TRUE),
@@ -312,8 +293,7 @@ print(overall_statistics)
 ```
 
 ## Per genome statistics
-
-```r
+```
 library(tidyverse)
 library(ggplot2)
 library(ggtext)
@@ -344,8 +324,8 @@ per_genome_stats <- data %>%
 
 hmm_cutoff <- 90
 ```
-## Plot 0 — Overall mean and median bar chart
-```r
+## Overall mean and median bar chart
+```
 summary_long <- overall_statistics %>%
   select(mean, median) %>%
   pivot_longer(everything(), names_to = "statistic", values_to = "value")
@@ -361,8 +341,7 @@ plot_overall
 ggsave("plot0_overall_stats.pdf", plot_overall, width = 5, height = 5)
 ```
 # Plot 1: CDS length distribution 
-
-```r
+```
 data_p1 <- data %>%
   mutate(group = if_else(phylum == "Actinomycetota",
                          "Actinomycetota", "Other Phyla"))
@@ -445,7 +424,7 @@ plot3
 ggsave("plot3_taxonomy_lollipop.pdf", plot3, width = 8, height = 4.5)
 ```
 
-# PLOT 4: Mean GvpA copies per genome by phylum 
+# PLOT 4: Mean gvpA copy number per genome 
 ```
 phylum_copies <- per_genome_stats %>%
   group_by(phylum) %>%
@@ -535,16 +514,14 @@ ggsave("plot5_top10_genomes.pdf", plot5, width = 17, height = 12)
 ```
 
 # Identifying names of top 10 genomes
-
-#checking which column contains taxonomy
-```r
+```
 colnames(data)
 ```
-```r
+```
 data %>% select(genome_id, X32, X33, X34, X35, X36, X37, X38) %>% head(3)
 ```
-#get taxonomy for top 10 genomes
-```r
+
+```
 top10_taxonomy <- data %>%
   filter(genome_id %in% top10_genomes$genome_id) %>%
   select(genome_id, phylum = X33, class = X34, genus = X37, species = X38) %>%
@@ -553,8 +530,7 @@ top10_taxonomy <- data %>%
 print(top10_taxonomy)
 ```
 # Parsing issue resolving 
-
-```r
+```
 awk -F'\t' 'BEGIN{OFS="\t"}
 NR==1 { print $0; next }
 {
@@ -572,10 +548,8 @@ NR==1 { print $0; next }
 }' table2.tsv > table2_fixed.tsv
 ```
 
-# Filtering GvpA sequences for phylogenetic tree
-
-## Extract hmm_key column in R
-```r
+## Extracting hmm_key column in R
+```
 hmm_keys <- data %>%
   select(hmm_key) %>%
   distinct()
@@ -586,7 +560,7 @@ write_tsv(hmm_keys, "/Volumes/Crucial X9/data/hmm_keys_24728.txt", col_names = F
 head -5 /Volumes/Crucial\ X9/data/all_sequences_with_any_hit_from_gvpa.faa
 ```
 
-## Installation seqkit 
+## Installation of seqkit 
 ```
 brew install seqkit
 ```
@@ -610,21 +584,18 @@ brew install mmseqs2
 
 ## Dereplication 
 
-```bash
+```
 mmseqs easy-cluster gvpa_filtered_24728.faa gvpa_filtered_24728_derep mmseqs_tmp_derep \
   --min-seq-id 1.0 --cov-mode 0 --seq-id-mode 1 --cluster-mode 2
-```
-
-## Checking output 
+``` 
 ```
 grep -c ">" gvpa_filtered_24728_derep_rep_seq.fasta
 ```
 
+# Extracting neighboring genes (+/- 2000 bp window) 
 
-# Extracting neighbouring genes (+/- 2000 bp from GvpA hits)
-
-## Creating the position window table in R
-```r
+## Creating the position window table 
+```
 genes_position <- read_tsv("gvp_genes_positions_taxonomy_fixed.tsv", col_names = FALSE)
 
 extracted_column<- genes_position %>%
@@ -636,8 +607,7 @@ extracted_column<- genes_position %>%
 ```
 
 ## Extracting neighboring genes from individual GFF files 
-```bash
-
+```
 while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
     gff="/Volumes/Crucial X9/data/${genome_id}/${genome_id}.gff"
     if [[ -f "$gff" ]]; then
@@ -659,7 +629,7 @@ done < "/Volumes/Crucial X9/data/extracted_table.tsv" \
 ```
 
 ## Column alignment 
-```bash
+```
 awk -F'\t' 'BEGIN{OFS="\t"}
 {
   n = NF
@@ -673,15 +643,13 @@ awk -F'\t' 'BEGIN{OFS="\t"}
 }' "/Volumes/Crucial X9/data/neighbouring_genes.tsv" \
 > "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv"
 ```
-
-## Verifying result
 ```
 wc -l "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv"
 
 head -2 "/Volumes/Crucial X9/data/neighbouring_genes_fixed.tsv" | cut -f1,4,5,6,7
 ```
 
-## extracting the table without negative values
+## Extracting the table without negative values
 ```
 library(tidyverse)
 
@@ -694,7 +662,7 @@ extracted_column<- genes_position %>%
   print()%>%
   write_tsv("extracted_table_complete.tsv", col_names = F)
 ```
-## Extraction of neighboring genes via clamping 
+## Extracting neighboring genes via clamping 
 ```
 while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
     (( win_start < 1 )) && win_start=1   # clamp to minimum of 1
@@ -714,7 +682,7 @@ while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end; do
 done < "/Volumes/Crucial X9/data/extracted_table_complete.tsv" \
 > "/Volumes/Crucial X9/data/neighbouring_genes_clamped.tsv"
 ```
-## extracting neighbouring genes with contig ID filter 
+## Extracting neighboring genes with contig ID filter 
 ```
 while IFS=$'\t' read -r genome_id gvp_start gvp_end win_start win_end contig_id; do
     (( win_start < 1 )) && win_start=1
@@ -738,11 +706,10 @@ done < "/Volumes/Crucial X9/data/extracted_table_with_contig.tsv" \
 > "/Volumes/Crucial X9/data/neighbouring_genes_contig.tsv"
 ```
 
-## Preparing data for phylogenetic tree visualisation
+# Preparing data for phylogenetic tree visualisation
 
-
-### Extraction position window table in R
-```r
+## Extraction position window table in R
+```
 library(tidyverse)
 
 genes_position <- read_tsv("gvp_genes_positions_taxonomy_fixed.tsv", col_names = FALSE)
@@ -756,13 +723,13 @@ extracted_column <- genes_position %>%
   write_tsv("extracted_table_complete.tsv", col_names = FALSE)
 ```
 
-### Preparation of fasta IDs for inner join 
+## Preparation of fasta IDs for inner join 
 ```
 grep "^>" "/Volumes/Crucial X9/data/gvpa_filtered_24728_derep_rep_seq.fasta" | \
   sed 's/^>//' | cut -d' ' -f1 \
   > "/Volumes/Crucial X9/data/fasta_ids_8k.tsv"
 ```
-### Inner join 24K taxonomy table with 8K sequences 
+## Inner join 24K taxonomy table with 8K sequences 
 ```
 data <- read_tsv("/Volumes/Crucial X9/data/gvp_genes_positions_taxonomy_fixed.tsv",
                  col_names = FALSE)
@@ -777,28 +744,28 @@ nrow(data_8k_unique)  # 8369
 
 write_tsv(data_8k_unique, "/Volumes/Crucial X9/data/gvpa_8k_with_taxonomy_unique.tsv")
 ```
-### MAFT
+## MAFT
 ```
 mafft --thread 20 --auto /scratch/tlaskal/tree_gvp/gvpa_filtered_24728_derep_rep_seq.fasta > /scratch/tlaskal/tree_gvp/gvpa_filtered_24728_derep_rep_seq_aligned.fasta
 ```
-### IQ- Tree 
+## IQ- Tree 
 ```
 iqtree -s /scratch/tlaskal/tree_gvp/gvpa_filtered_24728_derep_rep_seq_aligned.fasta -B 1000 -alrt 1000 -T 24
 ```
-### Fast Tree
+## Fast Tree
 ```
 FastTree results/gvpA_aligned.faa > results/treefile.nwk
 ```
-## Extraction of neighbouring gene accessions
+# Extraction of neighbouring gene accessions
 
-### Checking which column contains the attributes
+## Checking which column contains the attributes
 ```
 neighbours <- read_tsv("/Volumes/Crucial X9/data/neighbouring_genes_contig_fixed.tsv", 
                        col_names = FALSE)
 
 neighbours %>% select(X8, X9, X10) %>% head(3)
 ```
-### Extracting protein IDs and build accessions
+## Extracting protein IDs and build accessions
 ```
 neighbour_ids <- neighbours %>%
   mutate(
@@ -814,7 +781,7 @@ nrow(neighbour_ids)  # 134,989 unique accessions
 write_tsv(neighbour_ids, "/Volumes/Crucial X9/data/neighbouring_gene_accessions.tsv", 
           col_names = FALSE)
 ```
-### Identifying which gvpA-containing genomes also carry a neighboring gvpC gene
+## Identifying which gvpA-containing genomes also carry a neighboring gvpC gene
 ```
 library(tidyverse)
 
@@ -860,7 +827,7 @@ print(dual %>% count(phylum, name = "n_dual") %>%
 
 write_tsv(dual, "genomes_gvpA_and_gvpC_GA21.tsv")
 ```
-### Plot: taxonomic exclusivity of gvpC
+## Plot: taxonomic exclusivity of gvpC
 ```
 library(tidyverse)
 
@@ -897,6 +864,7 @@ print("plot_gvpC_by_phylum_lollipop")
 ggsave("plot_gvpC_by_phylum_lollipop.pdf", p, width = 9, height = 4.8)
 ggsave("plot_gvpC_by_phylum_lollipop.png", p, width = 9, height = 4.8, dpi = 300)
 ```
+# Phylogenetic tree construction 
 ## Generation of a Color strip dataset for iTol
 ```
 library(tidyverse)
